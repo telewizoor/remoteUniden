@@ -3,6 +3,9 @@ process.env.NODE_CONFIG_DIR = __dirname + "/config";
 const config = require("config");
 var { exec } = require("child_process");
 var { execSync } = require("child_process");
+var { execFile } = require("child_process");
+const path = require("path");
+const Transcription = require("./lib/transcription");
 const { SerialPort } = require("serialport");
 const { DelimiterParser } = require("@serialport/parser-delimiter");
 var http = require("http").createServer(handler);
@@ -55,6 +58,20 @@ var noSquelchCounter = 0;
 var recDuration = 0;
 var lastCalls = [];
 var recNum = 0;
+const transcriptionConfig = config.get("transcription");
+const transcription = transcriptionConfig.enabled
+  ? new Transcription(transcriptionConfig, results => io.emit("transcriptions", results))
+  : null;
+if (transcription) {
+  process.on("SIGTERM", function () {
+    transcription.shutdown();
+    process.exit(0);
+  });
+  process.on("SIGINT", function () {
+    transcription.shutdown();
+    process.exit(0);
+  });
+}
 var recording = 0;
 var recStarted = 0;
 var cpuTemp = 0;
@@ -248,6 +265,7 @@ function checkPassword(hash) {
 io.sockets.on("connection", function (socket) {
   // WebSocket Connection
   //console.log('socket connected');
+  if (transcription) socket.emit("transcriptions", transcription.snapshot());
 
   socket.on("unidenMain", function (password, cmd, data1, data2) {
     if (checkPassword(password)) {
@@ -777,6 +795,7 @@ function isChannelSpecial(chNum) {
 
 function mergeRecords(name, num) {
   var files = "";
+  var filePaths = [];
   var anyRecords = 0;
   var chNum = name.slice(2).substring(0, 3);
 
@@ -784,6 +803,7 @@ function mergeRecords(name, num) {
     var fileName = __dirname + "/rec/" + callToRecName(name, i);
     if (fs.existsSync(fileName)) {
       files += fileName + " ";
+      filePaths.push(fileName);
       anyRecords = 1;
     } else {
       console.log("file " + fileName + " not found!");
@@ -792,6 +812,11 @@ function mergeRecords(name, num) {
 
   /* If there are any records to merge */
   if (anyRecords) {
+    if (transcription) {
+      mergeRecordsForTranscription(name, filePaths, chNum);
+      if (telegramBotToken != "") sendTelegramMessage(name + ": " + recDuration / 1000 + "s");
+      return;
+    }
     /* create script for merging records into one, denoising and renaming */
     var mergeCmd = "sox " + files + __dirname + "/rec/" + callToRecName(name, 999); // + ' norm ';
 
@@ -883,6 +908,41 @@ function mergeRecords(name, num) {
   if (telegramBotToken != "") {
     sendTelegramMessage(name + ": " + recDuration / 1000 + "s");
   }
+}
+
+function mergeRecordsForTranscription(name, files, chNum) {
+  const recordName = callToRecName(name, 999);
+  const output = path.join(__dirname, "rec", recordName);
+  const filtered = output.slice(0, -recExt.length) + "_filtered" + recExt;
+  const shouldSave = recDuration >= recSaveDuration &&
+    (isChannelSpecial(chNum) || name.includes("SSTV") || name.includes("ISS") || name.includes("LPR"));
+  transcription.begin(recordName);
+
+  function failed(error) {
+    console.error("Merge failed for", recordName, error);
+    transcription.set(recordName, "error");
+  }
+  execFile("sudo", ["sox", ...files, output], function (error) {
+    if (error) return failed(error);
+    const filterArgs = ["sox", output, filtered, "lowpass", lowPassFilter, "highpass", highPassFilter];
+    if (denoise) filterArgs.push("noisered", path.join(__dirname, "noise.prof"), String(denoiseFactor));
+    execFile("sudo", filterArgs, function (filterError) {
+      if (filterError) return failed(filterError);
+      fs.rename(filtered, output, function (renameError) {
+        if (renameError) return failed(renameError);
+        if (!transcription.results.has(recordName)) {
+          fs.unlink(output, err => { if (err && err.code !== "ENOENT") console.error(err); });
+          return;
+        }
+        if (shouldSave) {
+          execFile("sudo", ["cp", output, path.join(__dirname, "saved_rec", recordName)], err => {
+            if (err) console.error("Auto-save failed for", recordName, err);
+          });
+        }
+        transcription.enqueue(recordName, output);
+      });
+    });
+  });
 }
 
 function handleLastCalls(receivedData) {
@@ -999,6 +1059,7 @@ function handleLastCalls(receivedData) {
         /* if current call is not currently last call on the list (compare by name+freq, ignoring channel number for prio channel copies) */
         if (getCallIdentity(lastCall) !== getCallIdentity(lastCalls[lastCalls.length - 1])) {
           if (lastCalls.length >= maxLastCalls) {
+            if (transcription) transcription.remove(callToRecName(lastCalls[0], 999));
             var cmd = "sudo rm " + __dirname + "/rec/" + callToRecName(lastCalls[0], 999).slice(0, -4) + "* &";
             try {
               execSync(cmd, { stdio: "ignore" });

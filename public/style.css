@@ -121,6 +121,12 @@ input:not(:checked)+#rotorContainer {
   font-family:'Lucida Console', monospace; 
 }
 
+.transcription {
+  max-width: 700px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 .saveRec {
   vertical-align: center;
   width: 40px;

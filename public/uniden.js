@@ -26,6 +26,7 @@ var recExt       = '.mp3';
 var delayMs      = 1; /* delay for showing data */
 var delayEnabled = 0;
 var channelsToWrite = '';
+var transcriptions = {};
 
 // obrotnica
 var headingOffset = 0;
@@ -132,6 +133,7 @@ function addPlayer(name, source) {
   const prio3 = document.createElement("button");
   const prio4 = document.createElement("button");
   const prio5 = document.createElement("button");
+  const transcript = document.createElement("div");
   const newContent = document.createTextNode(name);
 
   saveImg.setAttribute("src", "save_ico.png");
@@ -173,6 +175,8 @@ function addPlayer(name, source) {
   newLabel.setAttribute('id', "Label" + name);
   newLabel.setAttribute('class', "lastCallsAudioLabels");
   newLabel.appendChild(newContent);
+  transcript.id = "transcript" + name;
+  transcript.className = "transcription";
 
   // add the newly created element and its content into the DOM
   const currentDiv = document.getElementById("lastCallsRecords");
@@ -184,7 +188,8 @@ function addPlayer(name, source) {
   document.body.insertBefore(prioLabel, prio1);
   document.body.insertBefore(saveImg, prioLabel);
   document.body.insertBefore(sound, saveImg);
-  document.body.insertBefore(newLabel, sound);
+  document.body.insertBefore(transcript, sound);
+  document.body.insertBefore(newLabel, transcript);
   document.body.insertBefore(newLine, newLabel);
   document.body.insertBefore(newLine2, newLine);
 }
@@ -205,6 +210,8 @@ function updateLastCalls(calls) {
     if(calls[i] != null && calls[i] != '') {
       var recName = '/rec/' + callToRecName(calls[i], 999);
       var divName = 'LastCall' + i;
+      document.getElementById('transcript' + divName).dataset.recording = callToRecName(calls[i], 999);
+      renderTranscription(divName);
 
       /* update source only on difference */
       //if (document.getElementById('Label' + divName).textContent != calls[i]) {
@@ -218,6 +225,8 @@ function updateLastCalls(calls) {
         reqTable.push(recName);
       //}
     } else {
+      document.getElementById('transcriptLastCall' + i).dataset.recording = '';
+      renderTranscription('LastCall' + i);
       reqTable.push(0);
     }
   }
@@ -226,6 +235,28 @@ function updateLastCalls(calls) {
     checkIfRecordsSaved(reqTable);
   }
 }
+
+function renderTranscription(divName) {
+  var element = document.getElementById('transcript' + divName);
+  var result = transcriptions[element.dataset.recording];
+  var statuses = {
+    merging: 'Merging recording',
+    queued: 'Waiting for transcription',
+    processing: 'Transcription in progress',
+    queue_full: 'Skipped: queue is full',
+    too_long: 'Skipped: recording is longer than 60 seconds',
+    timeout: 'Stopped: time limit exceeded',
+    error: 'Transcription or merge failed'
+  };
+  element.textContent = !result ? '' : result.status === 'done'
+    ? 'Transcript: ' + (result.text || '(no text detected)')
+    : (statuses[result.status] || 'Unknown transcription status');
+}
+
+socket.on('transcriptions', function (results) {
+  transcriptions = results;
+  for (var i = 0; i < maxLastCalls; i++) renderTranscription('LastCall' + i);
+});
 
 function checkIfRecordsSaved(table) {
   sendSocketData("checkIfRecordsSaved", table);

@@ -23,6 +23,82 @@ It has IceCast2 stream for audio and it allows to save last 10(configurable) rec
 
 **Security:** The password hash is used as a credential. HTTP does not protect it in transit, and HTTPS alone does not address application vulnerabilities. Restrict access to trusted networks or a VPN until the application is hardened. Do not commit passwords or tokens.
 
+## Optional: transcribe last calls
+
+Transcription runs locally, after a recording has been merged and filtered when a
+different call starts. The last call therefore remains untranscribed until the
+next call. Press **Refresh recordings** to update the recording list; transcript
+statuses and results then update automatically. Recordings over 60 seconds are
+skipped. Only one job runs at a time; when five jobs are waiting, new jobs are
+skipped. Last calls and transcripts are temporary and disappear at restart or
+when the call leaves the list; saving a recording does not save its transcript.
+
+The feature is off by default. It requires Raspberry Pi OS with systemd, a
+working CPU cgroup controller, SoX (including MP3 support), and permission to
+create system-wide transient scopes. The documented service runs as root.
+The worker checks the cgroup v2 `cpu.max` setting before processing; if the
+scope or limit is unavailable, transcription reports an error instead of
+running without the CPU limit.
+
+On the Pi, build whisper.cpp outside this repository (adjust `/home/pi` if your
+username differs):
+
+```bash
+sudo apt-get install build-essential cmake
+cd /home/pi
+git clone https://github.com/ggml-org/whisper.cpp.git
+cd whisper.cpp
+sh ./models/download-ggml-model.sh tiny
+cmake -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build --config Release -j 1
+```
+
+In the remoteUniden repository, create `config/local.json` with the following
+content, adjusting the absolute paths as needed. This local file is ignored by
+Git and is merged with the defaults in `config/default.json`:
+
+```json
+{
+  "transcription": {
+    "enabled": true,
+    "whisperPath": "/home/pi/whisper.cpp/build/bin/whisper-cli",
+    "modelPath": "/home/pi/whisper.cpp/models/ggml-tiny.bin",
+    "language": "auto",
+    "prompt": "",
+    "cpuPercent": 60,
+    "timeoutSeconds": 180,
+    "maxQueue": 5
+  }
+}
+```
+
+Restart the service and check `debug.log` and the service journal for errors:
+
+```bash
+sudo journalctl -u remote-uniden.service -n 100 --no-pager
+```
+
+`cpuPercent` is a systemd
+CPU quota measured against one core: 60 means at most 60% of one core averaged
+over the quota period, not 60% of all four cores. The quota covers duration
+checking, conversion and Whisper, not the existing recording/merge processes.
+`timeoutSeconds` covers the whole transcription job; on timeout the process
+group is killed. Check the actual scope and CPU usage on the Pi with
+`systemd-cgtop` and monitor available memory and recording quality while testing.
+
+The multilingual tiny model supports automatic language detection, but it can
+misidentify short or noisy AM transmissions or invent words. An optional
+`prompt` can provide aviation vocabulary, but may also bias results. The upstream
+project estimates roughly 273 MB RAM for tiny; actual usage and speed on a
+512 MB Pi Zero 2 W must be measured, and long jobs may time out. Audio and
+transcripts are available to the same web clients as last calls.
+
+Run the focused tests on Linux with Node.js 18 or newer:
+
+```bash
+node --test test/*.test.js
+```
+
 # How to install on new raspberry
 
 # Instruction for fresh Trixie Raspberry Pi Zero 2W(no desktop)
