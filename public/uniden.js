@@ -338,6 +338,53 @@ function sendSocketData(cmd = '', data1 = '', data2 = '') {
   socket.emit('unidenMain', CryptoJS.SHA256($('#password').val()).toString(CryptoJS.enc.Hex), cmd, data1, data2);
 }
 
+var radioRequestId = 0;
+document.getElementById('password').addEventListener('input', function () {
+  radioRequestId++;
+  var links = document.getElementById('radioLinks');
+  links.hidden = true;
+  links.replaceChildren();
+  document.getElementById('radioStatus').textContent = 'Enter your password and select a mode.';
+});
+
+function radioControl(action) {
+  var requestId = ++radioRequestId;
+  var status = document.getElementById('radioStatus');
+  var links = document.getElementById('radioLinks');
+  links.hidden = true;
+  links.replaceChildren();
+  status.textContent = 'Checking...';
+  var password = CryptoJS.SHA256($('#password').val()).toString(CryptoJS.enc.Hex);
+  socket.timeout(310000).emit('radioControl', password, action, function (error, result) {
+    if (requestId !== radioRequestId) return;
+    if (error || !result || result.error) {
+      status.textContent = error ? 'No response from server.' : (result && result.error) || 'Server error.';
+      return;
+    }
+    status.textContent = Object.keys(result.states).map(function (mode) {
+      var state = result.states[mode];
+      return mode + ': ' + (state.loaded ? state.state : 'service not installed');
+    }).join(' | ');
+    [['Scanner', result.scannerUrl], ['ACARS / VDL2', result.messagesUrl]].forEach(function (item) {
+      if (!item[1]) return;
+      try {
+        var url = new URL(item[1]);
+        if (url.protocol !== 'http:' && url.protocol !== 'https:') return;
+        var link = document.createElement('a');
+        link.href = url.href;
+        link.textContent = item[0];
+        link.target = '_blank';
+        link.rel = 'noopener noreferrer';
+        links.appendChild(link);
+        links.appendChild(document.createTextNode(' '));
+      } catch (error) {
+        status.textContent += ' | Invalid URL: ' + item[0];
+      }
+    });
+    links.hidden = false;
+  });
+}
+
 function readPrioChannels() {
   sendSocketData( "unidenReadPrioChannels" );
 }

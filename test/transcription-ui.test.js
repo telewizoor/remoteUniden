@@ -16,6 +16,7 @@ test("transcripts follow the displayed recording and are rendered as text", () =
     return node;
   }
   element("file-input");
+  element("password");
   element("liveStream");
   element("lastCallsRecords");
   const events = {};

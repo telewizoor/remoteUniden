@@ -6,6 +6,8 @@ var { execSync } = require("child_process");
 var { execFile } = require("child_process");
 const path = require("path");
 const Transcription = require("./lib/transcription");
+const RadioController = require("./lib/radio-controller");
+const radioSocket = require("./lib/radio-socket");
 const { SerialPort } = require("serialport");
 const { DelimiterParser } = require("@serialport/parser-delimiter");
 var http = require("http").createServer(handler);
@@ -48,6 +50,8 @@ var prioChannelsCount = config.get("uniden.prioChannelsCount");
 var channelsInBank = config.get("uniden.channelsInBank");
 var prioBanks = config.get("uniden.prioBanks");
 var passwordHash = config.get("uniden.passwordHash");
+const radioConfig = config.get("radio");
+const radioController = radioConfig.enabled ? new RadioController(radioConfig.scannerUser) : null;
 var telegramChannelId = config.get("telegram.telegramChannelId");
 var telegramKeyWords = config.get("telegram.telegramKeyWords"); /* will be loaded from file telegramKeyWords.txt */
 var telegramKeyWordsFileName = config.get("telegram.telegramKeyWordsFileName");
@@ -232,6 +236,11 @@ function handler(req, res) {
       break;
     default:
       /* mostly records */
+      if (!/^\/(?:rec|saved_rec)\/[^/?\\]+\.(?:mp3|wav)$/i.test(req.url.split("?")[0].replace(subpage, ""))) {
+        res.writeHead(404);
+        res.end("404 Not Found");
+        break;
+      }
       var type = "text/html";
       if (req.url.includes(".mp3")) {
         type = "audio/mpeg";
@@ -266,6 +275,8 @@ io.sockets.on("connection", function (socket) {
   // WebSocket Connection
   //console.log('socket connected');
   if (transcription) socket.emit("transcriptions", transcription.snapshot());
+
+  socket.on("radioControl", radioSocket(radioController, radioConfig, passwordHash, checkPassword));
 
   socket.on("unidenMain", function (password, cmd, data1, data2) {
     if (checkPassword(password)) {

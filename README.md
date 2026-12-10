@@ -99,6 +99,132 @@ Run the focused tests on Linux with Node.js 18 or newer:
 node --test test/*.test.js
 ```
 
+## Optional: switch one RTL-SDR between rfscan, ACARS and VDL2
+
+### From the Uniden page
+
+The RTL-SDR panel is disabled by default. It controls three fixed systemd units,
+never a command supplied by the browser. The Uniden password is required for
+status, links and switching. Uniden itself continues running. A switch stops
+the other configured RTL-SDR units before starting the selected one; systemd
+status is not proof of actual reception. Use the service journal for errors.
+Do not run the interactive script, a separate rfscan process, or another SDR
+service simultaneously: they are not managed by the web panel.
+
+The existing ACARS and rfscan web servers **do not use the Uniden password**.
+Hiding links is not access control. Before enabling the panel, protect those
+servers separately and remove any existing public Caddy routes to them. One
+possible LAN-only setup using Caddy 2.8+ follows. Adapt IPs and paths; do not
+expose these ports to the internet. This example uses plain HTTP: Basic Auth
+credentials are readable on the network. Use a trusted LAN, or configure
+HTTPS/VPN for confidentiality. The current Uniden password hash is also a
+credential; keep the main site on a trusted network or VPN.
+
+1. In `~/ACARS/config.json`, set `"http_host": "127.0.0.1"` and, if
+   `query` exists, `"query": {"host": "127.0.0.1", "port": 8687}`. Set
+   `receivers.acars.enabled` and `receivers.vdl2.enabled` to `true`, and set
+   their `device` values to the same RTL-SDR identifier. Set ACARS frequencies
+   for your location, for example `[131.525, 131.725, 131.825]` in Europe.
+   The services must not both run at once.
+2. Set the following in the rfscan user's `~/.config/rfscan/rfscan.conf`.
+   Edit existing keys instead of adding duplicates:
+
+   ```toml
+   scan-range = ["225M-400M:25k:am"]
+   sample-rate = "2.4M"
+   gain = "TUNER=28"
+   stream-args = "bufflen=16384,buffers=64"
+   settle = 63
+   local-audio = "off"
+   web-gui = "127.0.0.1:7373"
+   ```
+
+3. Configure Caddy with two additional sites, using the Pi's LAN IP and a
+   bcrypt hash generated interactively by `caddy hash-password`. Use the same
+   password as Uniden if desired. Replace `HASH` in both blocks; never commit
+   the hash. Existing Caddy sites must not proxy these backends publicly.
+
+   ```caddyfile
+   http://192.168.1.29:17373 {
+       bind 192.168.1.29
+       basic_auth {
+           radio HASH
+       }
+       reverse_proxy 127.0.0.1:7373
+   }
+   http://192.168.1.29:18686 {
+       bind 192.168.1.29
+       basic_auth {
+           radio HASH
+       }
+       reverse_proxy 127.0.0.1:8686
+   }
+   ```
+
+   For ZeroTier, add its IP as another site address and `bind` address in each
+   block, and use that IP in the links. Ensure the addresses exist before
+   starting Caddy. Validate the complete Caddy configuration and reload it:
+   `sudo caddy validate --config /etc/caddy/Caddyfile` followed by
+   `sudo systemctl reload caddy`. Check your actual Caddy config path first.
+   Your browser asks for username `radio` and the Caddy password when opening
+   either link. Basic Auth and the Uniden password are configured separately.
+4. Restart `acars-web` and `acars-query` after changing their addresses. Start
+   rfscan temporarily to check its listener, stopping any active decoder first.
+   Verify with `ss -lnt` that ports 7373, 8686 and 8687 listen only on `127.0.0.1`,
+   and that Caddy's new ports listen only on the chosen LAN/VPN address. Also
+   check that no public Caddy routes or firewall rules bypass authentication.
+   If any check fails, stop the services and correct the configuration before
+   proceeding.
+5. rfscan's `rfscan@USER.service` must be installed. If the source installer
+   did not install it, follow rfscan's service installation instructions.
+   Disable automatic startup for all three decoders to prevent contention:
+
+   ```bash
+   sudo systemctl disable --now rfscan@YOUR_USER acars-decoder@acars acars-decoder@vdl2
+   sudo systemctl restart acars-web acars-query
+   ```
+
+6. Merge the following into the existing ignored `config/local.json`; do not
+   overwrite other settings. Replace `pi` with the rfscan service's username.
+   Set URLs to the protected Caddy addresses, not the backend ports.
+
+   ```json
+   {
+     "radio": {
+       "enabled": true,
+       "scannerUser": "pi",
+       "scannerUrl": "http://192.168.1.29:17373/",
+       "messagesUrl": "http://192.168.1.29:18686/"
+     }
+   }
+   ```
+
+   Restart `remote-uniden.service`, then enter the Uniden password and choose a
+   mode or **Status / Links**. The documented Uniden service already runs as
+   root; other deployments need permission to run `sudo -n systemctl` for the
+   three named units. Diagnose failures with `journalctl -u rfscan@YOUR_USER`,
+   `journalctl -u acars-decoder@acars`, or `journalctl -u acars-decoder@vdl2`.
+
+### Terminal selector
+
+On the Pi, `bash radio-mode.sh` switches between an installed rfscan and
+[ACARS/VDL2 Live](https://github.com/egite/E-s-ACARS-Receiver-and-Display)
+installed in `~/ACARS`. The script stops both decoder services before starting
+the chosen mode. For ACARS, it enables the receiver in `config.json` and copies
+the VDL2 device identifier to it; it does not change the configured
+frequencies. Set `receivers.acars.frequencies` in `~/ACARS/config.json` for
+your location (for example `[131.525, 131.725, 131.825]` in Europe).
+
+The scanner runs in the terminal until Ctrl+C; closing SSH also stops it.
+Run the script again to select a decoder. The script does not change which
+services start at boot; the existing VDL2 service may restart after a reboot.
+Do not enable both decoder services at boot when they share one dongle. The
+scanner's web interface is on port 7373 and requires the token printed at
+startup; the decoder web interface is on port 8686. Keep both on a trusted
+network or VPN, not directly exposed to the internet.
+The terminal selector starts rfscan on all interfaces and must not be used
+with the protected web-panel setup above without changing its listen address.
+
 # How to install on new raspberry
 
 # Instruction for fresh Trixie Raspberry Pi Zero 2W(no desktop)

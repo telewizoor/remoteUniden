@@ -18,6 +18,16 @@
   </center>
   <!--input type="checkbox" onclick="delayCheckBoxPress(this)">Opóźnienie(wyrównanie z dźwiękiem)</input-->
   <input type="checkbox" onclick="debugCheckBox(this)">Debug info</input>
+  <section id="radioPanel">
+    <h3>RTL-SDR</h3>
+    <button type="button" onclick="radioControl('scanner')">AM Scanner</button>
+    <button type="button" onclick="radioControl('acars')">ACARS</button>
+    <button type="button" onclick="radioControl('vdl2')">VDL2</button>
+    <button type="button" onclick="radioControl('stop')">Stop</button>
+    <button type="button" onclick="radioControl('status')">Status / Links</button>
+    <div id="radioStatus" aria-live="polite">Enter your password and select a mode.</div>
+    <div id="radioLinks" hidden></div>
+  </section>
   
     <!--div id="unidenText"></div-->
     <div id="grid-container-status" class="grid-container-status">

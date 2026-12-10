@@ -1,1 +1,2 @@
 lib/transcribe.sh text eol=lf
+radio-mode.sh text eol=lf
