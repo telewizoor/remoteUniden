@@ -30,6 +30,7 @@
     "radio": {
         "enabled": false,
         "scannerUser": "pi",
+        "acarsConfigPath": "",
         "scannerUrl": "",
         "messagesUrl": ""
     },

@@ -106,8 +106,12 @@ node --test test/*.test.js
 The RTL-SDR panel is disabled by default. It controls three fixed systemd units,
 never a command supplied by the browser. The Uniden password is required for
 status, links and switching. Uniden itself continues running. A switch stops
-the other configured RTL-SDR units before starting the selected one; systemd
-status is not proof of actual reception. Use the service journal for errors.
+all three managed RTL-SDR units before starting the selected one. It updates
+only the receiver `enabled` flags in the ACARS configuration: selecting ACARS
+or VDL2 enables that receiver and disables the other; selecting scanner or
+Stop disables both. Frequencies, device IDs and other settings are preserved.
+The panel checks service status after startup, but this is not proof of actual
+reception. Use the service journal for errors.
 Do not run the interactive script, a separate rfscan process, or another SDR
 service simultaneously: they are not managed by the web panel.
 
@@ -122,8 +126,8 @@ credential; keep the main site on a trusted network or VPN.
 
 1. In `~/ACARS/config.json`, set `"http_host": "127.0.0.1"` and, if
    `query` exists, `"query": {"host": "127.0.0.1", "port": 8687}`. Set
-   `receivers.acars.enabled` and `receivers.vdl2.enabled` to `true`, and set
-   their `device` values to the same RTL-SDR identifier. Set ACARS frequencies
+   both receivers' `device` values to the same RTL-SDR identifier. The panel
+   manages their `enabled` flags. Set ACARS frequencies
    for your location, for example `[131.525, 131.725, 131.825]` in Europe.
    The services must not both run at once.
 2. Set the following in the rfscan user's `~/.config/rfscan/rfscan.conf`.
@@ -202,7 +206,12 @@ credential; keep the main site on a trusted network or VPN.
    Restart `remote-uniden.service`, then enter the Uniden password and choose a
    mode or **Status / Links**. The documented Uniden service already runs as
    root; other deployments need permission to run `sudo -n systemctl` for the
-   three named units. Diagnose failures with `journalctl -u rfscan@YOUR_USER`,
+   three named units and write access to the ACARS config and its directory.
+   The config defaults to `ACARS/config.json` under `scannerUser`'s home
+   directory; if ACARS is installed elsewhere, add the absolute path as
+   `"acarsConfigPath"` inside `radio`. After changing receiver settings in
+   ACARS Live, check its services: its settings page may restart both decoders.
+   Diagnose failures with `journalctl -u rfscan@YOUR_USER`,
    `journalctl -u acars-decoder@acars`, or `journalctl -u acars-decoder@vdl2`.
 
 ### Terminal selector

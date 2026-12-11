@@ -51,7 +51,9 @@ var channelsInBank = config.get("uniden.channelsInBank");
 var prioBanks = config.get("uniden.prioBanks");
 var passwordHash = config.get("uniden.passwordHash");
 const radioConfig = config.get("radio");
-const radioController = radioConfig.enabled ? new RadioController(radioConfig.scannerUser) : null;
+const radioController = radioConfig.enabled
+  ? new RadioController(radioConfig.scannerUser, undefined, { acarsConfigPath: radioConfig.acarsConfigPath })
+  : null;
 var telegramChannelId = config.get("telegram.telegramChannelId");
 var telegramKeyWords = config.get("telegram.telegramKeyWords"); /* will be loaded from file telegramKeyWords.txt */
 var telegramKeyWordsFileName = config.get("telegram.telegramKeyWordsFileName");
